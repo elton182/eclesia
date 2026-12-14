@@ -425,6 +425,12 @@ components:
           type: string
         planejamento_anual_id:
           type: string
+        igreja_id:
+          type: string
+          description: Igreja (paróquia/comunidade) onde o evento acontece (SPEC-039)
+        igreja_nome:
+          type: string
+          nullable: true
         pastoral_id:
           type: string
         titulo:
@@ -6364,8 +6370,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [pastoral_id, titulo, data_inicio]
+              required: [igreja_id, pastoral_id, titulo, data_inicio]
               properties:
+                igreja_id:
+                  type: string
+                  description: Igreja onde o evento acontece (SPEC-039); recursos/locais devem ser desta igreja
                 pastoral_id: {type: string}
                 titulo: {type: string}
                 data_inicio: {type: string, format: date}
@@ -6378,12 +6387,12 @@ paths:
                 local_ids:
                   type: array
                   items: {type: string}
-                  description: ULIDs de calendario_locais (N:N)
+                  description: ULIDs de calendario_locais (N:N) da mesma igreja_id
                 recursos:
                   type: array
                   items:
                     $ref: '#/components/schemas/PlanejamentoRecursoInput'
-                  description: Espaços/recursos alocados (SPEC-019); capacidade estourada → 422
+                  description: Espaços/recursos da igreja_id (SPEC-019); capacidade estourada → 422
                 status_solicitacao:
                   type: string
                   enum: [proposta, confirmado, ajuste_solicitado, reagendado, recusado, cotidiano]
@@ -6456,6 +6465,9 @@ paths:
             schema:
               type: object
               properties:
+                igreja_id:
+                  type: string
+                  description: Igreja onde o evento acontece (SPEC-039)
                 pastoral_id: {type: string}
                 titulo: {type: string}
                 data_inicio: {type: string, format: date}
@@ -6643,6 +6655,7 @@ paths:
         - {name: data_fim, in: query, required: false, schema: {type: string, format: date}}
         - {name: hora_inicio, in: query, required: false, schema: {type: string, example: '19:00'}}
         - {name: hora_fim, in: query, required: false, schema: {type: string}}
+        - {name: igreja_id, in: query, required: false, schema: {type: string}, description: Filtra catálogo da Igreja (SPEC-039); default = âncora do anual}
         - {name: ignorar_evento_id, in: query, required: false, schema: {type: string}, description: Evento em edição (não conta como ocupação)}
       responses:
         '200':
@@ -6801,7 +6814,7 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [ano, status, modo]
+                    required: [ano, status, modo, igreja_ancora_id, igrejas]
                     properties:
                       ano: {type: integer}
                       status: {type: string}
@@ -6810,6 +6823,18 @@ paths:
                         enum: [pastoral, generico]
                       pastoral_id: {type: string, nullable: true}
                       pastoral_nome: {type: string, nullable: true}
+                      igreja_ancora_id:
+                        type: string
+                        description: Default sugerido no form (SPEC-039)
+                      igrejas:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, nome, tipo]
+                          properties:
+                            id: {type: string}
+                            nome: {type: string}
+                            tipo: {type: string, enum: [paroquia, comunidade, outro]}
         '422': {description: Token inválido}
   /public/planejamento/{token}/eventos:
     get:
@@ -6834,11 +6859,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [titulo, data_inicio]
+              required: [igreja_id, titulo, data_inicio]
               description: |
-                Exige `local_texto` ou ao menos um espaço em `recursos`.
-                Em modo genérico, `pastoral_nome` é obrigatório; a pastoral é criada se não existir.
+                Exige `local_texto` ou ao menos um espaço em `recursos` da `igreja_id`.
+                Em modo genérico, `pastoral_nome` é obrigatório; a pastoral é criada na igreja escolhida.
               properties:
+                igreja_id:
+                  type: string
+                  description: Igreja onde a proposta acontece (SPEC-039)
                 titulo: {type: string}
                 data_inicio: {type: string, format: date}
                 data_fim: {type: string, format: date, nullable: true}
@@ -6904,9 +6932,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [titulo, data_inicio]
-              description: Exige `local_texto` ou ao menos um espaço em `recursos`.
+              required: [igreja_id, titulo, data_inicio]
+              description: Exige `local_texto` ou ao menos um espaço em `recursos` da igreja_id.
               properties:
+                igreja_id: {type: string, description: Igreja onde a proposta acontece (SPEC-039)}
                 titulo: {type: string}
                 data_inicio: {type: string, format: date}
                 data_fim: {type: string, format: date, nullable: true}
@@ -6953,6 +6982,7 @@ paths:
         - {name: data_fim, in: query, required: false, schema: {type: string, format: date}}
         - {name: hora_inicio, in: query, required: false, schema: {type: string, example: '19:00'}}
         - {name: hora_fim, in: query, required: false, schema: {type: string}}
+        - {name: igreja_id, in: query, required: false, schema: {type: string}, description: Igreja do formulário (SPEC-039); default = âncora}
         - {name: ignorar_evento_id, in: query, required: false, schema: {type: string}, description: Evento em edição (não conta como ocupação)}
       responses:
         '200':

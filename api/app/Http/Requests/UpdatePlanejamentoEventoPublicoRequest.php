@@ -17,6 +17,7 @@ class UpdatePlanejamentoEventoPublicoRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'igreja_id' => ['required', 'string', 'exists:igrejas,id'],
             'titulo' => ['required', 'string', 'max:255'],
             'data_inicio' => ['required', 'date'],
             'data_fim' => ['nullable', 'date', 'after_or_equal:data_inicio'],

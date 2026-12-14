@@ -19,10 +19,12 @@ class PlanejamentoRecursoService
     /**
      * @return Collection<int, PlanejamentoRecurso>
      */
-    public function list(bool $somenteAtivos, ?string $tipo = null): Collection
+    public function list(bool $somenteAtivos, ?string $tipo = null, ?string $igrejaId = null): Collection
     {
+        $igreja = $igrejaId ?? $this->igrejaContext->current()->id;
+
         return PlanejamentoRecurso::query()
-            ->where('igreja_id', $this->igrejaContext->current()->id)
+            ->where('igreja_id', $igreja)
             ->when($somenteAtivos, fn ($q) => $q->where('ativo', true))
             ->when($tipo !== null, fn ($q) => $q->where('tipo', $tipo))
             ->orderBy('tipo')
@@ -101,7 +103,7 @@ class PlanejamentoRecursoService
      * @param  list<string>  $jaAlocados
      * @return array<string, int>
      */
-    public function resolverPedido(array $itens, array $jaAlocados = []): array
+    public function resolverPedido(array $itens, array $jaAlocados = [], ?string $igrejaId = null): array
     {
         $pedido = [];
         foreach ($itens as $item) {
@@ -113,8 +115,10 @@ class PlanejamentoRecursoService
             return [];
         }
 
+        $igreja = $igrejaId ?? $this->igrejaContext->current()->id;
+
         $recursos = PlanejamentoRecurso::query()
-            ->where('igreja_id', $this->igrejaContext->current()->id)
+            ->where('igreja_id', $igreja)
             ->whereIn('id', array_keys($pedido))
             ->get()
             ->keyBy('id');
@@ -123,7 +127,7 @@ class PlanejamentoRecursoService
             $recurso = $recursos->get($id);
             if ($recurso === null) {
                 throw ValidationException::withMessages([
-                    'recursos' => ['Espaço ou recurso inválido para a igreja atual.'],
+                    'recursos' => ['Espaço ou recurso inválido para a igreja selecionada.'],
                 ]);
             }
             if (! $recurso->ativo && ! in_array($id, $jaAlocados, true)) {
@@ -229,9 +233,13 @@ class PlanejamentoRecursoService
     /**
      * @return list<array{recurso_id: string, nome: string, tipo: string, quantidade: int, disponivel: int}>
      */
-    public function disponibilidade(string $anualId, PlanejamentoIntervalo $intervalo, ?string $ignorarEventoId = null): array
-    {
-        $recursos = $this->list(true);
+    public function disponibilidade(
+        string $anualId,
+        PlanejamentoIntervalo $intervalo,
+        ?string $ignorarEventoId = null,
+        ?string $igrejaId = null,
+    ): array {
+        $recursos = $this->list(true, null, $igrejaId);
         $ocupacao = $this->ocupacao($anualId, $intervalo, $recursos->pluck('id')->all(), $ignorarEventoId);
 
         return $recursos->map(fn (PlanejamentoRecurso $r) => [

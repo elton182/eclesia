@@ -143,6 +143,7 @@ class PlanejamentoRecursosTest extends TestCase
     private function criarEvento(string $anualId, string $pastoralId, array $recursos, array $extra = [])
     {
         return $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $extra['igreja_id'] ?? $this->igrejaId,
             'pastoral_id' => $pastoralId,
             'titulo' => $extra['titulo'] ?? 'Evento',
             'data_inicio' => $extra['data_inicio'] ?? '2026-03-10',
@@ -454,6 +455,7 @@ class PlanejamentoRecursosTest extends TestCase
         $this->assertSame(0, $disp[0]['disponivel']);
 
         $resp = $this->publicJson('POST', '/api/v1/public/planejamento/'.$plain.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'titulo' => 'Via link',
             'data_inicio' => '2026-03-10',
             'hora_inicio' => '19:30',
@@ -465,6 +467,7 @@ class PlanejamentoRecursosTest extends TestCase
         $this->assertArrayNotHasKey('eventos', $resp->json('conflitos_recursos.0'));
 
         $this->publicJson('POST', '/api/v1/public/planejamento/'.$plain.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'titulo' => 'Via link',
             'data_inicio' => '2026-03-11',
             'recursos' => [['recurso_id' => $sala['id']]],
@@ -472,6 +475,7 @@ class PlanejamentoRecursosTest extends TestCase
             ->assertJsonPath('data.recursos.0.recurso_id', $sala['id']);
 
         $this->publicJson('POST', '/api/v1/public/planejamento/'.$plain.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'titulo' => 'Sem local',
             'data_inicio' => '2026-03-12',
         ])->assertStatus(422);

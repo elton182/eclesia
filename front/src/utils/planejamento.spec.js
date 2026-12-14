@@ -49,6 +49,7 @@ import {
   contarOcorrenciasRepetir,
   labelDiaSemanaIso,
   textoAjudaRepetir,
+  opcoesIgrejaPlanejamento,
 } from './planejamento.js'
 
 describe('planejamento', () => {
@@ -366,5 +367,20 @@ describe('planejamento', () => {
     assert.match(textoAjudaRepetir('semanal', '2026-11-02', 2026), /toda segunda/)
     assert.match(textoAjudaRepetir('mensal', '2026-10-15', 2026), /dia 15/)
     assert.equal(textoAjudaRepetir('', '2026-10-15', 2026), '')
+  })
+
+  it('opções de igreja no formulário (SPEC-039)', () => {
+    assert.deepEqual(opcoesIgrejaPlanejamento(null), [])
+    assert.deepEqual(
+      opcoesIgrejaPlanejamento([
+        { id: 'i1', nome: 'Matriz', tipo: 'paroquia' },
+        { id: 'i2', nome: 'Comunidade Norte', tipo: 'comunidade' },
+        { nome: 'sem-id' },
+      ]),
+      [
+        { value: 'i1', label: 'Matriz (Paróquia)' },
+        { value: 'i2', label: 'Comunidade Norte (Comunidade)' },
+      ],
+    )
   })
 })

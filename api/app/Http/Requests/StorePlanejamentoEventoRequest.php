@@ -22,6 +22,7 @@ class StorePlanejamentoEventoRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'igreja_id' => ['required', 'string', 'exists:igrejas,id'],
             'pastoral_id' => ['required', 'string', 'exists:pastorais,id'],
             'titulo' => ['required', 'string', 'max:255'],
             'data_inicio' => ['required', 'date'],

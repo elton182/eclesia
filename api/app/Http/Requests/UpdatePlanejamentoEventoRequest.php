@@ -21,6 +21,7 @@ class UpdatePlanejamentoEventoRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'igreja_id' => ['sometimes', 'string', 'exists:igrejas,id'],
             'pastoral_id' => ['sometimes', 'string', 'exists:pastorais,id'],
             'titulo' => ['sometimes', 'string', 'max:255'],
             'data_inicio' => ['sometimes', 'date'],

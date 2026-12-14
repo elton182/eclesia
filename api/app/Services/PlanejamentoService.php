@@ -31,9 +31,8 @@ class PlanejamentoService
 
     public function listAnuais(?int $ano = null): Collection
     {
-        $query = PlanejamentoAnual::query()
-            ->where('igreja_id', $this->igrejaContext->current()->id)
-            ->orderByDesc('ano');
+        // SPEC-039: calendário consolidado do tenant (não filtra pela igreja do header)
+        $query = PlanejamentoAnual::query()->orderByDesc('ano');
 
         if ($ano !== null) {
             $query->where('ano', $ano);
@@ -47,10 +46,7 @@ class PlanejamentoService
      */
     public function createAnual(array $data): PlanejamentoAnual
     {
-        $igrejaId = $this->igrejaContext->current()->id;
-
         $exists = PlanejamentoAnual::query()
-            ->where('igreja_id', $igrejaId)
             ->where('ano', $data['ano'])
             ->exists();
 
@@ -61,7 +57,7 @@ class PlanejamentoService
         }
 
         return PlanejamentoAnual::query()->create([
-            'igreja_id' => $igrejaId,
+            'igreja_id' => $this->resolveIgrejaAncoraId(),
             'ano' => $data['ano'],
             'status' => PlanejamentoAnual::STATUS_RASCUNHO,
         ]);
@@ -69,10 +65,7 @@ class PlanejamentoService
 
     public function findAnual(string $id): PlanejamentoAnual
     {
-        return PlanejamentoAnual::query()
-            ->where('igreja_id', $this->igrejaContext->current()->id)
-            ->whereKey($id)
-            ->firstOrFail();
+        return PlanejamentoAnual::query()->whereKey($id)->firstOrFail();
     }
 
     /**
@@ -82,7 +75,6 @@ class PlanejamentoService
     {
         if (isset($data['ano']) && (int) $data['ano'] !== $anual->ano) {
             $exists = PlanejamentoAnual::query()
-                ->where('igreja_id', $anual->igreja_id)
                 ->where('ano', $data['ano'])
                 ->whereKeyNot($anual->id)
                 ->exists();
@@ -139,7 +131,7 @@ class PlanejamentoService
     public function listEventos(PlanejamentoAnual $anual, array $filters = []): Collection
     {
         $query = PlanejamentoEvento::query()
-            ->with(['locais', 'recursos', 'pastoral'])
+            ->with(['locais', 'recursos', 'pastoral', 'igreja'])
             ->where('planejamento_anual_id', $anual->id)
             ->orderBy('data_inicio')
             ->orderBy('hora_inicio');
@@ -174,12 +166,10 @@ class PlanejamentoService
 
     public function findEvento(string $id): PlanejamentoEvento
     {
-        $igrejaId = $this->igrejaContext->current()->id;
-
+        // SPEC-039: anual consolidado — evento pertence ao tenant via anual, não à igreja do header
         return PlanejamentoEvento::query()
-            ->with(['locais', 'recursos', 'pastoral', 'planejamentoAnual'])
+            ->with(['locais', 'recursos', 'pastoral', 'igreja', 'planejamentoAnual'])
             ->whereKey($id)
-            ->whereHas('planejamentoAnual', fn ($q) => $q->where('igreja_id', $igrejaId))
             ->firstOrFail();
     }
 
@@ -195,10 +185,11 @@ class PlanejamentoService
      */
     public function createEvento(PlanejamentoAnual $anual, array $data, bool $publico = false): array
     {
-        $this->assertPastoralDaIgreja($data['pastoral_id']);
-        $pedido = $this->recursos->resolverPedido($data['recursos'] ?? []);
+        $igrejaId = $this->assertIgrejaDoTenant((string) ($data['igreja_id'] ?? ''));
+        $this->assertPastoralDaIgreja((string) $data['pastoral_id'], $igrejaId);
+        $pedido = $this->recursos->resolverPedido($data['recursos'] ?? [], [], $igrejaId);
         $this->assertLocalOuTexto($data, $this->recursos->temEspaco($pedido));
-        $localIds = $this->resolveLocalIds($data['local_ids'] ?? []);
+        $localIds = $this->resolveLocalIds($data['local_ids'] ?? [], $igrejaId);
 
         $modoRepetir = isset($data['repetir']) && is_string($data['repetir']) && $data['repetir'] !== ''
             ? $data['repetir']
@@ -226,6 +217,7 @@ class PlanejamentoService
             $status,
             $publico,
             $ocorrencias,
+            $igrejaId,
         ) {
             $criados = [];
             foreach ($ocorrencias as $oc) {
@@ -252,6 +244,7 @@ class PlanejamentoService
 
                 $evento = PlanejamentoEvento::query()->create([
                     'planejamento_anual_id' => $anual->id,
+                    'igreja_id' => $igrejaId,
                     'pastoral_id' => $dataOc['pastoral_id'],
                     'titulo' => $dataOc['titulo'],
                     'data_inicio' => $dataOc['data_inicio'],
@@ -278,7 +271,7 @@ class PlanejamentoService
         $conflitos = [];
         $vistos = [];
         foreach ($eventos as $evento) {
-            $evento->load(['locais', 'recursos', 'pastoral', 'planejamentoAnual']);
+            $evento->load(['locais', 'recursos', 'pastoral', 'igreja', 'planejamentoAnual']);
             foreach ($this->detectarConflitos($evento) as $c) {
                 $key = ($c['id'] ?? '').'|'.($evento->id);
                 if (isset($vistos[$key])) {
@@ -306,8 +299,14 @@ class PlanejamentoService
     {
         $isGestor = ! $publico && $this->access->canGerir();
 
+        $igrejaId = array_key_exists('igreja_id', $data)
+            ? $this->assertIgrejaDoTenant((string) $data['igreja_id'])
+            : (string) $evento->igreja_id;
+
         if (isset($data['pastoral_id'])) {
-            $this->assertPastoralDaIgreja($data['pastoral_id']);
+            $this->assertPastoralDaIgreja((string) $data['pastoral_id'], $igrejaId);
+        } elseif (array_key_exists('igreja_id', $data)) {
+            $this->assertPastoralDaIgreja((string) $evento->pastoral_id, $igrejaId);
         }
 
         $alocadosAtuais = $evento->recursos
@@ -315,7 +314,7 @@ class PlanejamentoService
             ->all();
         $recursosAlterados = array_key_exists('recursos', $data);
         $pedido = $recursosAlterados
-            ? $this->recursos->resolverPedido($data['recursos'] ?? [], array_keys($alocadosAtuais))
+            ? $this->recursos->resolverPedido($data['recursos'] ?? [], array_keys($alocadosAtuais), $igrejaId)
             : $alocadosAtuais;
 
         if ($recursosAlterados || array_key_exists('local_ids', $data) || array_key_exists('local_texto', $data)) {
@@ -331,7 +330,7 @@ class PlanejamentoService
         $statusAnterior = $evento->status_solicitacao;
 
         $fillable = [
-            'pastoral_id', 'titulo', 'data_inicio', 'data_fim', 'hora_inicio', 'hora_fim',
+            'igreja_id', 'pastoral_id', 'titulo', 'data_inicio', 'data_fim', 'hora_inicio', 'hora_fim',
             'participantes_media', 'observacoes', 'local_texto',
         ];
 
@@ -360,9 +359,9 @@ class PlanejamentoService
         $saiuDeRecusado = $statusAnterior === PlanejamentoEvento::STATUS_RECUSADO
             && $evento->status_solicitacao !== PlanejamentoEvento::STATUS_RECUSADO;
         $deveValidar = $evento->status_solicitacao !== PlanejamentoEvento::STATUS_RECUSADO
-            && ($recursosAlterados || $intervaloAlterado || $saiuDeRecusado);
+            && ($recursosAlterados || $intervaloAlterado || $saiuDeRecusado || $evento->isDirty('igreja_id'));
 
-        DB::transaction(function () use ($evento, $data, $pedido, $recursosAlterados, $deveValidar, $publico) {
+        DB::transaction(function () use ($evento, $data, $pedido, $recursosAlterados, $deveValidar, $publico, $igrejaId) {
             if ($deveValidar) {
                 $this->recursos->assertCapacidade(
                     $evento->planejamento_anual_id,
@@ -376,7 +375,7 @@ class PlanejamentoService
             $evento->save();
 
             if (array_key_exists('local_ids', $data)) {
-                $localIds = $this->resolveLocalIds($data['local_ids'] ?? []);
+                $localIds = $this->resolveLocalIds($data['local_ids'] ?? [], $igrejaId);
                 $evento->locais()->sync($localIds);
             }
 
@@ -385,10 +384,13 @@ class PlanejamentoService
             }
         });
 
-        $evento->load(['locais', 'recursos', 'pastoral', 'planejamentoAnual']);
+        $evento->load(['locais', 'recursos', 'pastoral', 'igreja', 'planejamentoAnual']);
         $conflitos = $this->detectarConflitos($evento);
 
-        return ['evento' => $evento->refresh()->load(['locais', 'recursos', 'pastoral', 'planejamentoAnual']), 'conflitos' => $conflitos];
+        return [
+            'evento' => $evento->refresh()->load(['locais', 'recursos', 'pastoral', 'igreja', 'planejamentoAnual']),
+            'conflitos' => $conflitos,
+        ];
     }
 
     /**
@@ -604,18 +606,69 @@ class PlanejamentoService
         return PlanejamentoIntervalo::formatHora($hora);
     }
 
-    private function assertPastoralDaIgreja(string $pastoralId): void
+    private function assertPastoralDaIgreja(string $pastoralId, ?string $igrejaId = null): void
     {
+        $igreja = $igrejaId ?? $this->igrejaContext->current()->id;
         $exists = Pastoral::query()
-            ->where('igreja_id', $this->igrejaContext->current()->id)
+            ->where('igreja_id', $igreja)
             ->whereKey($pastoralId)
             ->exists();
 
         if (! $exists) {
             throw ValidationException::withMessages([
-                'pastoral_id' => ['Pastoral inválida para a igreja atual.'],
+                'pastoral_id' => ['Pastoral inválida para a igreja selecionada.'],
             ]);
         }
+    }
+
+    private function assertIgrejaDoTenant(string $igrejaId): string
+    {
+        if ($igrejaId === '' || ! Igreja::query()->whereKey($igrejaId)->exists()) {
+            throw ValidationException::withMessages([
+                'igreja_id' => ['Igreja inválida.'],
+            ]);
+        }
+
+        return $igrejaId;
+    }
+
+    public function resolveIgrejaAncoraId(): string
+    {
+        $paroquia = Igreja::query()
+            ->where('tipo', 'paroquia')
+            ->orderBy('created_at')
+            ->value('id');
+
+        if (is_string($paroquia) && $paroquia !== '') {
+            return $paroquia;
+        }
+
+        $any = Igreja::query()->orderBy('created_at')->value('id');
+        if (! is_string($any) || $any === '') {
+            throw ValidationException::withMessages([
+                'igreja_id' => ['Nenhuma igreja cadastrada no tenant.'],
+            ]);
+        }
+
+        return $any;
+    }
+
+    /**
+     * @return list<array{id: string, nome: string, tipo: string}>
+     */
+    public function listIgrejasParaPlanejamento(): array
+    {
+        return Igreja::query()
+            ->orderByRaw("CASE tipo WHEN 'paroquia' THEN 0 WHEN 'comunidade' THEN 1 ELSE 2 END")
+            ->orderBy('nome')
+            ->get(['id', 'nome', 'tipo'])
+            ->map(fn (Igreja $i) => [
+                'id' => $i->id,
+                'nome' => $i->nome,
+                'tipo' => $i->tipo,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -637,22 +690,26 @@ class PlanejamentoService
      * @param  list<string>  $ids
      * @return list<string>
      */
-    private function resolveLocalIds(array $ids): array
+    /**
+     * @param  list<string>  $ids
+     * @return list<string>
+     */
+    private function resolveLocalIds(array $ids, ?string $igrejaId = null): array
     {
         if ($ids === []) {
             return [];
         }
 
-        $igrejaId = $this->igrejaContext->current()->id;
+        $igreja = $igrejaId ?? $this->igrejaContext->current()->id;
         $found = CalendarioLocal::query()
-            ->where('igreja_id', $igrejaId)
+            ->where('igreja_id', $igreja)
             ->whereIn('id', $ids)
             ->pluck('id')
             ->all();
 
         if (count($found) !== count(array_unique($ids))) {
             throw ValidationException::withMessages([
-                'local_ids' => ['Um ou mais locais são inválidos.'],
+                'local_ids' => ['Um ou mais locais são inválidos para a igreja selecionada.'],
             ]);
         }
 
@@ -810,7 +867,7 @@ class PlanejamentoService
     public function listEventosPublicos(PlanejamentoPublicLink $link, ?string $pastoralNome = null): Collection
     {
         $query = PlanejamentoEvento::query()
-            ->with(['locais', 'recursos', 'pastoral'])
+            ->with(['locais', 'recursos', 'pastoral', 'igreja'])
             ->where('planejamento_anual_id', $link->anual->id);
 
         if ($link->isGenerico()) {
@@ -858,7 +915,8 @@ class PlanejamentoService
             ]);
         }
 
-        $this->igrejaContext->set(Igreja::query()->findOrFail($anual->igreja_id));
+        $igrejaId = $this->assertIgrejaDoTenant((string) ($data['igreja_id'] ?? ''));
+        $this->igrejaContext->set(Igreja::query()->findOrFail($igrejaId));
 
         $pastoralCriada = false;
         if ($link->isGenerico()) {
@@ -869,15 +927,17 @@ class PlanejamentoService
                 ]);
             }
 
-            $resolved = $this->findOrCreatePastoralByNome($anual->igreja_id, $nome);
+            $resolved = $this->findOrCreatePastoralByNome($igrejaId, $nome);
             $pastoralId = $resolved['pastoral']->id;
             $pastoralCriada = $resolved['criada'];
         } else {
             $pastoralId = $link->pastoralId;
+            $this->assertPastoralDaIgreja((string) $pastoralId, $igrejaId);
         }
 
         $result = $this->createEvento($anual, [
             ...$data,
+            'igreja_id' => $igrejaId,
             'pastoral_id' => $pastoralId,
             'local_ids' => [],
             'local_texto' => $data['local_texto'] ?? null,
@@ -924,7 +984,10 @@ class PlanejamentoService
     public function disponibilidadePublica(PlanejamentoPublicLink $link, array $params): array
     {
         $anual = $link->anual;
-        $this->igrejaContext->set(Igreja::query()->findOrFail($anual->igreja_id));
+        $igrejaId = isset($params['igreja_id']) && is_string($params['igreja_id']) && $params['igreja_id'] !== ''
+            ? $this->assertIgrejaDoTenant($params['igreja_id'])
+            : (string) $anual->igreja_id;
+        $this->igrejaContext->set(Igreja::query()->findOrFail($igrejaId));
 
         $ignorar = $params['ignorar_evento_id'] ?? null;
         if (is_string($ignorar) && $ignorar !== '') {
@@ -944,13 +1007,14 @@ class PlanejamentoService
                 $params['hora_fim'] ?? null,
             ),
             $ignorar,
+            $igrejaId,
         );
     }
 
     private function eventoDoLink(PlanejamentoPublicLink $link, string $eventoId, ?string $pastoralNome = null): PlanejamentoEvento
     {
         $query = PlanejamentoEvento::query()
-            ->with(['locais', 'recursos', 'pastoral', 'planejamentoAnual'])
+            ->with(['locais', 'recursos', 'pastoral', 'igreja', 'planejamentoAnual'])
             ->whereKey($eventoId)
             ->where('planejamento_anual_id', $link->anual->id);
 

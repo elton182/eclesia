@@ -239,6 +239,7 @@ class PlanejamentoAnualTest extends TestCase
 
         // Pastoral alheia → 403
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralB['id'],
             'titulo' => 'Evento B',
             'data_inicio' => '2026-03-10',
@@ -247,6 +248,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertForbidden();
 
         $eventoA = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralA['id'],
             'titulo' => 'Encontro A',
             'data_inicio' => '2026-03-10',
@@ -263,6 +265,7 @@ class PlanejamentoAnualTest extends TestCase
         // Gestor cria evento conflitante
         Sanctum::actingAs($this->admin);
         $conflito = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralB['id'],
             'titulo' => 'Encontro B',
             'data_inicio' => '2026-03-10',
@@ -277,6 +280,7 @@ class PlanejamentoAnualTest extends TestCase
 
         // Evento só com local_texto não gera conflito automático
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralB['id'],
             'titulo' => 'Externo',
             'data_inicio' => '2026-03-10',
@@ -322,6 +326,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertForbidden();
 
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralA['id'],
             'titulo' => 'Novo fechado',
             'data_inicio' => '2026-04-01',
@@ -340,26 +345,28 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoral']['id'],
             'titulo' => 'Sem local',
             'data_inicio' => '2026-05-01',
         ])->assertStatus(422);
     }
 
-    public function test_isolamento_por_igreja(): void
+    public function test_anual_consolidado_visivel_em_qualquer_igreja_do_tenant(): void
     {
         $base = $this->seedBase();
 
         tenancy()->initialize($this->tenant);
         $outra = Igreja::query()->create([
-            'nome' => 'Outra Igreja',
-            'tipo' => 'paroquia',
+            'nome' => 'Comunidade B',
+            'tipo' => 'comunidade',
         ]);
         $outraId = $outra->id;
         tenancy()->end();
 
         Sanctum::actingAs($this->admin);
 
+        // SPEC-039: listagem consolidada — X-Igreja não esconde o anual
         $listOutra = $this->withHeaders([
             'X-Tenant' => 'demo-planejamento',
             'X-Igreja' => $outraId,
@@ -367,13 +374,66 @@ class PlanejamentoAnualTest extends TestCase
             ->assertOk()
             ->json('data');
 
-        $this->assertCount(0, $listOutra);
+        $this->assertCount(1, $listOutra);
+        $this->assertSame($base['anual']['id'], $listOutra[0]['id']);
 
         $this->withHeaders([
             'X-Tenant' => 'demo-planejamento',
             'X-Igreja' => $outraId,
         ])->getJson('/api/v1/planejamento/anuais/'.$base['anual']['id'])
-            ->assertNotFound();
+            ->assertOk()
+            ->assertJsonPath('data.id', $base['anual']['id']);
+
+        // Segundo anual no mesmo ano → 422
+        $this->tenantJson('POST', '/api/v1/planejamento/anuais', [
+            'ano' => 2026,
+        ])->assertStatus(422);
+    }
+
+    public function test_evento_exige_igreja_e_pastoral_da_mesma_igreja(): void
+    {
+        $base = $this->seedBase();
+        $anualId = $base['anual']['id'];
+
+        tenancy()->initialize($this->tenant);
+        $comunidade = Igreja::query()->create([
+            'nome' => 'Comunidade X',
+            'tipo' => 'comunidade',
+        ]);
+        $comunidadeId = $comunidade->id;
+        tenancy()->end();
+
+        Sanctum::actingAs($this->admin);
+        $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/status', [
+            'status' => 'coleta',
+        ])->assertOk();
+
+        // pastoral da matriz + igreja comunidade → 422
+        $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $comunidadeId,
+            'pastoral_id' => $base['pastoral']['id'],
+            'titulo' => 'Cruzado',
+            'data_inicio' => '2026-06-01',
+            'local_texto' => 'Salão',
+        ])->assertStatus(422)->assertJsonValidationErrors('pastoral_id');
+
+        // sem igreja_id → 422
+        $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'pastoral_id' => $base['pastoral']['id'],
+            'titulo' => 'Sem igreja',
+            'data_inicio' => '2026-06-02',
+            'local_texto' => 'Salão',
+        ])->assertStatus(422)->assertJsonValidationErrors('igreja_id');
+
+        $ok = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
+            'pastoral_id' => $base['pastoral']['id'],
+            'titulo' => 'Na matriz',
+            'data_inicio' => '2026-06-03',
+            'local_texto' => 'Salão',
+        ])->assertCreated()->json('data');
+
+        $this->assertSame($this->igrejaId, $ok['igreja_id']);
     }
 
     public function test_coordenador_ve_global_em_listagem(): void
@@ -387,6 +447,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoralB']['id'],
             'titulo' => 'Global B',
             'data_inicio' => '2026-06-01',
@@ -486,6 +547,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Via link',
                 'data_inicio' => '2026-04-15',
                 'hora_inicio' => '19:00',
@@ -511,6 +573,7 @@ class PlanejamentoAnualTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Depois da coleta',
                 'data_inicio' => '2026-04-16',
                 'local_texto' => 'Salão',
@@ -542,6 +605,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $evento = $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Original',
                 'data_inicio' => '2026-05-10',
                 'hora_inicio' => '19:00',
@@ -552,6 +616,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $atualizado = $this->withHeader('X-Tenant', 'demo-planejamento')
             ->patchJson('/api/v1/public/planejamento/'.$plain.'/eventos/'.$evento['id'], [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Atualizado',
                 'data_inicio' => '2026-05-11',
                 'hora_inicio' => '20:00',
@@ -569,6 +634,7 @@ class PlanejamentoAnualTest extends TestCase
 
         Sanctum::actingAs($this->admin);
         $outro = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralB,
             'titulo' => 'Outra pastoral',
             'data_inicio' => '2026-05-12',
@@ -580,6 +646,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->patchJson('/api/v1/public/planejamento/'.$plain.'/eventos/'.$outro['id'], [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Hack',
                 'data_inicio' => '2026-05-12',
                 'local_texto' => 'Externo',
@@ -628,6 +695,7 @@ class PlanejamentoAnualTest extends TestCase
         $this->app['auth']->forgetGuards();
         $evento = $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Para ajustar',
                 'data_inicio' => '2026-06-01',
                 'local_texto' => 'Salão',
@@ -649,6 +717,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->patchJson('/api/v1/public/planejamento/'.$plain.'/eventos/'.$evento['id'], [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Ajustado',
                 'data_inicio' => '2026-06-02',
                 'hora_inicio' => '18:00',
@@ -661,6 +730,7 @@ class PlanejamentoAnualTest extends TestCase
 
         Sanctum::actingAs($this->admin);
         $confirmado = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralId,
             'titulo' => 'Já confirmado',
             'data_inicio' => '2026-06-10',
@@ -672,6 +742,7 @@ class PlanejamentoAnualTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->patchJson('/api/v1/public/planejamento/'.$plain.'/eventos/'.$confirmado['id'], [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Não pode',
                 'data_inicio' => '2026-06-10',
                 'local_texto' => 'Salão',
@@ -728,6 +799,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $pastoralAId,
             'titulo' => 'Só da A',
             'data_inicio' => '2026-05-01',
@@ -765,6 +837,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $created = $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'pastoral_nome' => 'Nova Pastoral',
                 'titulo' => 'Via genérico',
                 'data_inicio' => '2026-05-10',
@@ -791,6 +864,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'pastoral_nome' => 'nova pastoral',
                 'titulo' => 'Segundo evento',
                 'data_inicio' => '2026-05-11',
@@ -829,6 +903,7 @@ class PlanejamentoAnualTest extends TestCase
 
         // 2026-11-02 é segunda → até 2026-12-28 = 9 ocorrências
         $resp = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoral']['id'],
             'titulo' => 'Reunião semanal',
             'data_inicio' => '2026-11-02',
@@ -862,6 +937,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $resp = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoral']['id'],
             'titulo' => 'Retiro mensal',
             'data_inicio' => '2026-10-15',
@@ -893,6 +969,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $resp = $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoral']['id'],
             'titulo' => 'Único',
             'data_inicio' => '2026-05-01',
@@ -916,6 +993,7 @@ class PlanejamentoAnualTest extends TestCase
         ])->assertOk();
 
         $this->tenantJson('POST', '/api/v1/planejamento/anuais/'.$anualId.'/eventos', [
+            'igreja_id' => $this->igrejaId,
             'pastoral_id' => $base['pastoral']['id'],
             'titulo' => 'X',
             'data_inicio' => '2026-05-01',
@@ -945,6 +1023,7 @@ class PlanejamentoAnualTest extends TestCase
 
         $resp = $this->withHeader('X-Tenant', 'demo-planejamento')
             ->postJson('/api/v1/public/planejamento/'.$plain.'/eventos', [
+                'igreja_id' => $this->igrejaId,
                 'titulo' => 'Via link mensal',
                 'data_inicio' => '2026-11-10',
                 'local_texto' => 'Salão',

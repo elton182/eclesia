@@ -65,6 +65,8 @@ import {
   REPETIR_OPCOES,
   applyRepetirToPayload,
   textoAjudaRepetir,
+  opcoesIgrejaPlanejamento,
+  unwrapItem,
 } from '@/utils/planejamento'
 import {
   buildRecursosPayload,
@@ -84,6 +86,7 @@ import DateInput from '@/components/form/DateInput.vue'
 import SelectSearchable from '@/components/form/SelectSearchable.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAuthAdminStore } from '@/stores/authAdmin'
+import { useIgrejaStore } from '@/stores/igreja'
 import { userHasPermission } from '@/utils/userRoles'
 import { brToIso, isoToBr } from '@/utils/dateBr'
 
@@ -94,6 +97,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const authAdmin = useAuthAdminStore()
 const tenantStore = useTenantStore()
+const igrejaStore = useIgrejaStore()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -113,6 +117,7 @@ const semanaInicio = ref(
 const pastoraisVisiveis = ref(new Set())
 const pastoraisFiltroInicializado = ref(false)
 const filtroStatus = ref('')
+const filtroIgreja = ref('')
 const filtroSoConflitos = ref(false)
 const diaSelecionado = ref('')
 const showDayModal = ref(false)
@@ -147,6 +152,7 @@ const gradeHoraPx = 48
 const gradeBodyHeightPx = horasGrade.length * gradeHoraPx
 
 const emptyForm = () => ({
+  igreja_id: '',
   pastoral_id: '',
   titulo: '',
   data_inicio: '',
@@ -171,6 +177,8 @@ const ajudaRepetir = computed(() => {
     anual.value?.ano,
   )
 })
+const igrejasSelectOptions = computed(() => opcoesIgrejaPlanejamento(igrejaStore.igrejas))
+const igrejasFiltroOptions = computed(() => igrejasSelectOptions.value)
 
 const isPlatformAdmin = computed(() => authAdmin.isAuthenticated && !auth.isAuthenticated)
 const canGerir = computed(
@@ -207,9 +215,15 @@ const podeAlterarStatusSolic = computed(() =>
 )
 
 const pastoraisOpcoes = computed(() => {
-  if (canGerir.value) return pastorais.value
-  if (!myPastoralIds.value.length) return pastorais.value
-  return pastorais.value.filter((p) => myPastoralIds.value.includes(p.id))
+  let list = pastorais.value
+  if (!canGerir.value && myPastoralIds.value.length) {
+    list = list.filter((p) => myPastoralIds.value.includes(p.id))
+  }
+  const igrejaId = form.value.igreja_id
+  if (igrejaId) {
+    list = list.filter((p) => !p.igreja_id || p.igreja_id === igrejaId)
+  }
+  return list
 })
 
 const pastoraisSelectOptions = computed(() =>
@@ -238,6 +252,9 @@ function aplicarFiltrosEscopo(list) {
   }
   if (filtroStatus.value) {
     out = out.filter((e) => e.status_solicitacao === filtroStatus.value)
+  }
+  if (filtroIgreja.value) {
+    out = out.filter((e) => e.igreja_id === filtroIgreja.value)
   }
   if (filtroEspaco.value) {
     out = out.filter((e) => (e.recursos || []).some((r) => r.recurso_id === filtroEspaco.value))
@@ -454,6 +471,8 @@ function openCreate(dayIso) {
   form.value = emptyForm()
   const iso = dayIso || diaSelecionado.value || ''
   form.value.data_inicio = isoToBr(iso)
+  form.value.igreja_id =
+    anual.value?.igreja_id || igrejaStore.currentId || igrejaStore.igrejas[0]?.id || ''
   form.value.pastoral_id = pastoraisOpcoes.value[0]?.id || ''
   selecaoRecursos.value = emptySelecaoRecursos()
   capacidadeErro.value = ''
@@ -465,6 +484,7 @@ function openEdit(ev) {
   if (!podeEditar(ev)) return
   editingEvento.value = ev
   form.value = {
+    igreja_id: ev.igreja_id || anual.value?.igreja_id || '',
     pastoral_id: ev.pastoral_id || '',
     titulo: ev.titulo || '',
     data_inicio: isoToBr((ev.data_inicio || '').slice(0, 10)),
@@ -483,6 +503,14 @@ function openEdit(ev) {
   capacidadeErro.value = ''
   showDayModal.value = false
   showForm.value = true
+}
+
+function onIgrejaFormChange() {
+  selecaoRecursos.value = emptySelecaoRecursos()
+  form.value.local_ids = []
+  const stillValid = pastoraisOpcoes.value.some((p) => p.id === form.value.pastoral_id)
+  if (!stillValid) form.value.pastoral_id = pastoraisOpcoes.value[0]?.id || ''
+  capacidadeErro.value = ''
 }
 
 function closeForm() {
@@ -650,6 +678,7 @@ function buildPayload() {
   const dataInicio = brToIso(f.data_inicio)
   const dataFim = brToIso(f.data_fim)
   let payload = {
+    igreja_id: f.igreja_id,
     pastoral_id: f.pastoral_id,
     titulo: f.titulo.trim(),
     data_inicio: dataInicio,
@@ -691,6 +720,7 @@ async function load({ silent = false } = {}) {
       listPastorais(),
       api.get('/calendario/locais').catch(() => ({ data: [] })),
       listRecursos().catch(() => []),
+      igrejaStore.igrejas.length ? Promise.resolve(igrejaStore.igrejas) : igrejaStore.load(),
     ])
     if (!a) {
       innovToast('error', 'Planejamento', 'Não encontrado')
@@ -725,10 +755,21 @@ async function load({ silent = false } = {}) {
   }
 }
 
+function nomeIgrejaEvento(ev) {
+  if (!ev) return ''
+  if (ev.igreja_nome) return ev.igreja_nome
+  const found = igrejaStore.igrejas.find((i) => i.id === ev.igreja_id)
+  return found?.nome || ''
+}
+
 async function salvarEvento() {
   const payload = buildPayload()
   if (!payload.titulo) {
     innovToast('error', 'Evento', 'Informe o título')
+    return
+  }
+  if (!payload.igreja_id) {
+    innovToast('error', 'Evento', 'Selecione a igreja / comunidade')
     return
   }
   if (!payload.pastoral_id) {
@@ -1191,6 +1232,24 @@ onMounted(load)
             <option value="">Todos</option>
             <option
               v-for="opt in statusSolicitacaoOptions"
+              :key="opt.value"
+              :value="opt.value"
+            >
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
+        <div v-if="igrejasFiltroOptions.length > 1">
+          <label class="fld" for="pl-filtro-igreja">Igreja</label>
+          <select
+            id="pl-filtro-igreja"
+            v-model="filtroIgreja"
+            class="input min-w-[10rem]"
+            data-testid="planejamento-filtro-igreja"
+          >
+            <option value="">Todas</option>
+            <option
+              v-for="opt in igrejasFiltroOptions"
               :key="opt.value"
               :value="opt.value"
             >
@@ -1791,6 +1850,7 @@ onMounted(load)
                     </span>
                   </div>
                   <div class="text-[12.5px] mt-0.5" style="color: var(--color-muted)">
+                    <template v-if="nomeIgrejaEvento(ev)">{{ nomeIgrejaEvento(ev) }} · </template>
                     {{ pastoralNome(ev.pastoral_id) || ev.pastoral?.nome }}
                     <template v-if="ev.hora_inicio">
                       · {{ formatHoraCalendario(ev.hora_inicio) }}
@@ -1874,6 +1934,18 @@ onMounted(load)
           </h2>
           <form class="flex flex-col gap-4" @submit.prevent="salvarEvento">
             <div class="grid gap-4 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <label class="fld" for="ev-igreja">Igreja / comunidade</label>
+                <SelectSearchable
+                  id="ev-igreja"
+                  v-model="form.igreja_id"
+                  :options="igrejasSelectOptions"
+                  placeholder="Selecionar igreja…"
+                  required
+                  data-testid="planejamento-evento-igreja"
+                  @update:model-value="onIgrejaFormChange"
+                />
+              </div>
               <div>
                 <label class="fld" for="ev-pastoral">Pastoral</label>
                 <SelectSearchable

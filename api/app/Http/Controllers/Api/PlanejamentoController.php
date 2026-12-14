@@ -166,6 +166,8 @@ class PlanejamentoController extends Controller
         $anual = $this->planejamento->findAnual($id);
         $params = $request->validated();
 
+        $igrejaId = $params['igreja_id'] ?? $anual->igreja_id;
+
         return response()->json([
             'data' => $this->recursos->disponibilidade(
                 $anual->id,
@@ -176,6 +178,7 @@ class PlanejamentoController extends Controller
                     $params['hora_fim'] ?? null,
                 ),
                 $params['ignorar_evento_id'] ?? null,
+                is_string($igrejaId) ? $igrejaId : null,
             ),
         ]);
     }
@@ -258,6 +261,8 @@ class PlanejamentoController extends Controller
                 'modo' => $link->modo,
                 'pastoral_id' => $link->pastoralId,
                 'pastoral_nome' => $link->pastoralNome,
+                'igreja_ancora_id' => $link->anual->igreja_id,
+                'igrejas' => $this->planejamento->listIgrejasParaPlanejamento(),
             ],
         ]);
     }

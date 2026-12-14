@@ -85,6 +85,10 @@ describe('planejamentoRecursos utils', () => {
     assert.deepEqual(disponibilidadeParams({ data_inicio: '2026-03-10', data_fim: '2026-03-01' }), {
       data_inicio: '2026-03-10',
     })
+    assert.deepEqual(
+      disponibilidadeParams({ data_inicio: '2026-03-10', igreja_id: 'ig-1' }),
+      { data_inicio: '2026-03-10', igreja_id: 'ig-1' },
+    )
   })
 
   it('saldo e itens excedidos', () => {
