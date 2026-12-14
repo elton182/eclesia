@@ -40,6 +40,7 @@ class PlanejamentoEvento extends Model
     /** @var list<string> */
     protected $fillable = [
         'planejamento_anual_id',
+        'igreja_id',
         'pastoral_id',
         'titulo',
         'data_inicio',
@@ -66,6 +67,11 @@ class PlanejamentoEvento extends Model
     public function planejamentoAnual(): BelongsTo
     {
         return $this->belongsTo(PlanejamentoAnual::class, 'planejamento_anual_id');
+    }
+
+    public function igreja(): BelongsTo
+    {
+        return $this->belongsTo(Igreja::class);
     }
 
     public function pastoral(): BelongsTo

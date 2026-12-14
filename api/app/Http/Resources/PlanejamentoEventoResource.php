@@ -46,6 +46,8 @@ class PlanejamentoEventoResource extends JsonResource
         return [
             'id' => $this->id,
             'planejamento_anual_id' => $this->planejamento_anual_id,
+            'igreja_id' => $this->igreja_id,
+            'igreja_nome' => $this->whenLoaded('igreja', fn () => $this->igreja?->nome),
             'pastoral_id' => $this->pastoral_id,
             'pastoral_nome' => $this->whenLoaded('pastoral', fn () => $this->pastoral?->nome),
             'titulo' => $this->titulo,

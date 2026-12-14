@@ -671,6 +671,21 @@ export const REPETIR_OPCOES = Object.freeze([
   { value: 'mensal', label: 'Todos os meses do ano' },
 ])
 
+/**
+ * Opções de select de Igreja (SPEC-039).
+ * @param {Array<{ id?: string, nome?: string, tipo?: string }>|null|undefined} igrejas
+ * @returns {Array<{ value: string, label: string }>}
+ */
+export function opcoesIgrejaPlanejamento(igrejas) {
+  const tipoLabel = { paroquia: 'Paróquia', comunidade: 'Comunidade', outro: 'Outro' }
+  return (Array.isArray(igrejas) ? igrejas : [])
+    .filter((i) => i?.id)
+    .map((i) => ({
+      value: String(i.id),
+      label: `${i.nome || 'Igreja'}${i.tipo ? ` (${tipoLabel[i.tipo] || i.tipo})` : ''}`,
+    }))
+}
+
 const DIAS_SEMANA_PT = Object.freeze([
   'domingo',
   'segunda',

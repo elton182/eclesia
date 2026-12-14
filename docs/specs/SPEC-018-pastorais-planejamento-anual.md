@@ -43,7 +43,7 @@ A tabela `pastorais` já existe para o site público (SPEC-005 / ADR-0003) e evo
 
 ### Calendário anual
 
-- [ ] CRUD `planejamento/anuais` (único por `igreja_id` + `ano`); cria em `rascunho`.
+- [ ] CRUD `planejamento/anuais` (único por `ano` no tenant — [SPEC-039](./SPEC-039-planejamento-anual-multi-igreja.md); `igreja_id` = âncora); cria em `rascunho`.
 - [ ] Transições: `rascunho` → `coleta` → `revisao` → `fechado` (e reabertura só com `planejamento.gerir`: `fechado` → `revisao`).
 - [ ] Em `fechado`, coordenador não edita eventos; gestor pode reabrir.
 - [ ] Em `coleta`, coordenador CRUD eventos da própria pastoral; gestor CRUD qualquer.
@@ -51,7 +51,7 @@ A tabela `pastorais` já existe para o site público (SPEC-005 / ADR-0003) e evo
 
 ### Eventos
 
-- [ ] Campos: `pastoral_id`, `titulo`, `data_inicio`, `data_fim` (nullable = mesmo dia), `hora_inicio`, `hora_fim` (nullable), `participantes_media` (nullable), `observacoes` (nullable), `status_solicitacao`, `motivo_ajuste` (nullable).
+- [ ] Campos: `igreja_id` (unidade onde acontece — SPEC-039), `pastoral_id`, `titulo`, `data_inicio`, `data_fim` (nullable = mesmo dia), `hora_inicio`, `hora_fim` (nullable), `participantes_media` (nullable), `observacoes` (nullable), `status_solicitacao`, `motivo_ajuste` (nullable).
 - [ ] Locais: N:N com `calendario_locais` (catálogo de espaço da igreja — ADR-0006); pelo menos um local ou texto livre `local_texto` (legado/externo).
 - [ ] `status_solicitacao` ∈ `proposta` \| `confirmado` \| `ajuste_solicitado` \| `reagendado` \| `recusado` \| `cotidiano`.
 - [ ] Gestor altera `status_solicitacao` + `motivo_ajuste`; coordenador não altera status (exceto implícito `proposta` ao criar/reenviar após ajuste).
@@ -90,9 +90,10 @@ OpenAPI: paths `/pastorais/*`, `/pastorais/{id}/membros`, `/planejamento/anuais*
 Pastoral (existente)
   └─ membros[]  pastoral_user (user_id, papel)
 
-PlanejamentoAnual (igreja_id, ano, status)
+PlanejamentoAnual (igreja_id âncora, ano, status) — unique(ano); ver SPEC-039
   └─ eventos[]
-        pastoral_id → Pastoral
+        igreja_id → Igreja (onde acontece)
+        pastoral_id → Pastoral (mesma igreja do evento)
         locais[] → calendario_locais (N:N)
         local_texto?
         status_solicitacao, motivo_ajuste

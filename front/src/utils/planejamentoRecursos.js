@@ -92,7 +92,7 @@ export function setQuantidadeRecurso(selecao, id, quantidade, max = Infinity) {
 
 /**
  * Parâmetros de GET .../disponibilidade a partir do formulário; null sem data.
- * @param {{ data_inicio?: string, data_fim?: string, hora_inicio?: string, hora_fim?: string }} form
+ * @param {{ data_inicio?: string, data_fim?: string, hora_inicio?: string, hora_fim?: string, igreja_id?: string }} form
  * @param {string} [ignorarEventoId]
  */
 export function disponibilidadeParams(form, ignorarEventoId) {
@@ -106,6 +106,8 @@ export function disponibilidadeParams(form, ignorarEventoId) {
   const hf = String(form?.hora_fim || '').slice(0, 5)
   if (/^\d{2}:\d{2}$/.test(hi)) params.hora_inicio = hi
   if (/^\d{2}:\d{2}$/.test(hf)) params.hora_fim = hf
+  const igrejaId = String(form?.igreja_id || '').trim()
+  if (igrejaId) params.igreja_id = igrejaId
   if (ignorarEventoId) params.ignorar_evento_id = ignorarEventoId
   return params
 }

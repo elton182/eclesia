@@ -15,6 +15,7 @@ import {
   labelStatusPlanejamento,
   labelStatusSolicitacao,
   normalizePastoralNomeInput,
+  opcoesIgrejaPlanejamento,
   podeCarregarEventosPublicos,
   resolvePublicTenantSlug,
   styleStatusSolicitacao,
@@ -64,6 +65,7 @@ const pastoralNome = ref('')
 const pastoralNomeConfirmado = ref('')
 
 const emptyForm = () => ({
+  igreja_id: '',
   titulo: '',
   data_inicio: '',
   hora_inicio: '',
@@ -91,6 +93,11 @@ let dispSeq = 0
 const headers = computed(() => ({
   'X-Tenant': tenant.value || tenantStore.slug || '',
 }))
+
+const igrejasSelectOptions = computed(() => opcoesIgrejaPlanejamento(meta.value?.igrejas))
+const igrejaDefaultId = computed(
+  () => meta.value?.igreja_ancora_id || igrejasSelectOptions.value[0]?.value || '',
+)
 
 const modoGenerico = computed(() => isModoGenerico(meta.value))
 const pastoralPronta = computed(() =>
@@ -166,7 +173,16 @@ function formatDiaLongo(iso) {
 
 function resetFormForDay(iso) {
   editingEvento.value = null
-  form.value = { ...emptyForm(), data_inicio: isoToBr(iso) }
+  form.value = {
+    ...emptyForm(),
+    data_inicio: isoToBr(iso),
+    igreja_id: form.value.igreja_id || igrejaDefaultId.value,
+  }
+  selecaoRecursos.value = emptySelecaoRecursos()
+  capacidadeErro.value = ''
+}
+
+function onIgrejaFormChange() {
   selecaoRecursos.value = emptySelecaoRecursos()
   capacidadeErro.value = ''
 }
@@ -179,6 +195,7 @@ function openDay(iso) {
   }
   diaSelecionado.value = iso
   resetFormForDay(iso)
+  if (!form.value.igreja_id) form.value.igreja_id = igrejaDefaultId.value
   showDayModal.value = true
 }
 
@@ -187,6 +204,7 @@ function openEdit(ev) {
   editingEvento.value = ev
   diaSelecionado.value = String(ev.data_inicio || '').slice(0, 10)
   form.value = {
+    igreja_id: ev.igreja_id || igrejaDefaultId.value,
     titulo: ev.titulo || '',
     data_inicio: isoToBr((ev.data_inicio || '').slice(0, 10)),
     hora_inicio: formatHoraCalendario(ev.hora_inicio) || '',
@@ -303,6 +321,7 @@ function buildPayload() {
   const dataInicio = brToIso(form.value.data_inicio)
   const base = buildPublicEventoPayload(
     {
+      igreja_id: form.value.igreja_id,
       titulo: form.value.titulo.trim(),
       data_inicio: dataInicio,
       hora_inicio: form.value.hora_inicio || null,
@@ -321,6 +340,10 @@ function buildPayload() {
 async function salvar() {
   if (modoGenerico.value && !pastoralPronta.value) {
     innovToast('error', 'Pastoral', 'Informe o nome da pastoral para continuar')
+    return
+  }
+  if (!form.value.igreja_id) {
+    innovToast('error', 'Planejamento', 'Selecione a igreja / comunidade')
     return
   }
   if (!form.value.local_texto.trim() && !selecaoTemEspaco(selecaoRecursos.value)) {
@@ -736,6 +759,26 @@ onMounted(load)
             >
               Nova proposta
             </button>
+          </div>
+          <div>
+            <label class="fld" for="pub-igreja">Igreja / comunidade</label>
+            <select
+              id="pub-igreja"
+              v-model="form.igreja_id"
+              class="input"
+              required
+              data-testid="planejamento-publico-igreja"
+              @change="onIgrejaFormChange"
+            >
+              <option value="" disabled>Selecione…</option>
+              <option
+                v-for="opt in igrejasSelectOptions"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </option>
+            </select>
           </div>
           <div>
             <label class="fld" for="pub-titulo">Título</label>

@@ -21,6 +21,7 @@ class PlanejamentoDisponibilidadeRequest extends FormRequest
             'data_fim' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:data_inicio'],
             'hora_inicio' => ['nullable', 'date_format:H:i'],
             'hora_fim' => ['nullable', 'date_format:H:i'],
+            'igreja_id' => ['sometimes', 'nullable', 'string', 'exists:igrejas,id'],
             'ignorar_evento_id' => ['nullable', 'string', 'max:26'],
             'pastoral_nome' => ['sometimes', 'nullable', 'string', 'min:2', 'max:120'],
         ];
