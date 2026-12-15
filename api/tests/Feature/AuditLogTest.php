@@ -230,4 +230,47 @@ class AuditLogTest extends TestCase
             $this->assertSame($this->admin->id, $log->actor_user_id);
         });
     }
+
+    public function test_login_com_nome_indecifravel_nao_quebra_audit(): void
+    {
+        $this->tenant->run(function (): void {
+            // Ciphertext inválido: openssl_decrypt devolve false (sem throw) no EncryptedAttribute.
+            \Illuminate\Support\Facades\DB::table('users')
+                ->where('id', $this->admin->id)
+                ->update(['name' => 'ciphertext-invalido']);
+            $this->admin->refresh();
+            $this->assertFalse($this->admin->name);
+        });
+
+        $this->postJson('/api/v1/web/login', [
+            'tenant' => 'paroquia-audit',
+            'email' => 'admin@paroquia-audit.local',
+            'password' => 'password',
+        ])->assertOk();
+
+        $this->tenant->run(function (): void {
+            $log = AuditLog::query()->where('action', AuditLogger::ACTION_LOGIN_SUCCESS)->latest('id')->first();
+            $this->assertNotNull($log);
+            $this->assertSame(AuditLogger::ACTOR_USER, $log->actor_type);
+            $this->assertIsString($log->auditable_label);
+            $this->assertNotSame('', $log->auditable_label);
+            $this->assertNotFalse($log->actor_label);
+        });
+    }
+
+    public function test_audit_logger_aceita_auditable_label_false(): void
+    {
+        $this->tenant->run(function (): void {
+            $log = app(AuditLogger::class)->log(
+                action: AuditLogger::ACTION_LOGIN_SUCCESS,
+                auditable: $this->admin,
+                auditableLabel: false,
+                actor: $this->admin,
+            );
+
+            $this->assertInstanceOf(AuditLog::class, $log);
+            $this->assertIsString($log->auditable_label);
+            $this->assertNotSame('', $log->auditable_label);
+        });
+    }
 }

@@ -359,7 +359,7 @@ class UserService
                 'roles' => $names,
                 'equipe_ids' => $liderEquipeIds,
             ],
-            auditableLabel: $user->name,
+            auditableLabel: is_string($user->name) ? $user->name : null,
         );
 
         return $user->refresh()->load('equipesLideradas');

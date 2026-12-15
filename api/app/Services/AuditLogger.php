@@ -49,6 +49,7 @@ class AuditLogger
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
      * @param  array<string, mixed>|null  $metadata
+     * @param  string|false|null  $auditableLabel  false ocorre quando decrypt LGPD (openssl) falha
      */
     public function log(
         string $action,
@@ -56,7 +57,7 @@ class AuditLogger
         ?array $oldValues = null,
         ?array $newValues = null,
         ?array $metadata = null,
-        ?string $auditableLabel = null,
+        string|false|null $auditableLabel = null,
         ?Request $request = null,
         User|SuperAdmin|null $actor = null,
     ): AuditLog {
@@ -64,6 +65,7 @@ class AuditLogger
         $actor ??= $this->resolveActor();
 
         [$actorType, $actorUserId, $actorLabel] = $this->describeActor($actor);
+        $resolvedLabel = $this->stringLabel($auditableLabel) ?? $this->defaultAuditableLabel($auditable);
 
         $igrejaId = null;
         try {
@@ -103,7 +105,7 @@ class AuditLogger
             'auditable_type' => $auditableType,
             'auditable_id' => $auditableId,
             'auditable_ulid' => $auditableUlid,
-            'auditable_label' => $auditableLabel ?? $this->defaultAuditableLabel($auditable),
+            'auditable_label' => $resolvedLabel,
             'old_values' => $oldValues,
             'new_values' => $newValues,
             'ip_address' => $request instanceof Request ? $request->ip() : null,
@@ -222,21 +224,35 @@ class AuditLogger
         return null;
     }
 
-/**
- * @return array{0: string, 1: int|string|null, 2: ?string}
- */
-private function describeActor(User|SuperAdmin|null $actor): array
-{
-    if ($actor instanceof SuperAdmin) {
-        return [self::ACTOR_SUPER_ADMIN, null, $actor->email ?? $actor->name ?? 'SuperAdmin'];
+    /**
+     * @return array{0: string, 1: int|string|null, 2: ?string}
+     */
+    private function describeActor(User|SuperAdmin|null $actor): array
+    {
+        if ($actor instanceof SuperAdmin) {
+            $label = $this->stringLabel($actor->email)
+                ?? $this->stringLabel($actor->name)
+                ?? 'SuperAdmin';
+
+            return [self::ACTOR_SUPER_ADMIN, null, $label];
+        }
+
+        if ($actor instanceof User) {
+            $label = $this->stringLabel($actor->name) ?? $this->stringLabel($actor->email);
+
+            return [self::ACTOR_USER, $actor->getKey(), $label];
+        }
+
+        return [self::ACTOR_ANONYMOUS, null, null];
     }
 
-    if ($actor instanceof User) {
-        return [self::ACTOR_USER, $actor->getKey(), $actor->name ?? $actor->email];
+    /**
+     * openssl_decrypt devolve false (sem throw) quando o ciphertext LGPD não abre.
+     */
+    private function stringLabel(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
     }
-
-    return [self::ACTOR_ANONYMOUS, null, null];
-}
 
     private function defaultAuditableLabel(?Model $model): ?string
     {
@@ -249,14 +265,14 @@ private function describeActor(User|SuperAdmin|null $actor): array
         }
 
         foreach (['name', 'nome', 'titulo', 'email', 'slug'] as $attr) {
-            $value = $model->getAttribute($attr);
-            if (is_string($value) && $value !== '') {
+            $value = $this->stringLabel($model->getAttribute($attr));
+            if ($value !== null) {
                 return $value;
             }
         }
 
         $ulid = $model->getAttribute('ulid') ?? $model->getKey();
 
-        return is_scalar($ulid) ? (string) $ulid : class_basename($model);
+        return is_scalar($ulid) && ! is_bool($ulid) ? (string) $ulid : class_basename($model);
     }
 }
