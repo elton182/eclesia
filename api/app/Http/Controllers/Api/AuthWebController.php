@@ -76,7 +76,7 @@ class AuthWebController extends Controller
                 action: AuditLogger::ACTION_LOGIN_SUCCESS,
                 auditable: $user,
                 metadata: $this->loginAuditMetadata($login),
-                auditableLabel: $user->name,
+                auditableLabel: is_string($user->name) ? $user->name : null,
                 request: $request,
                 actor: $user,
             );
@@ -244,7 +244,7 @@ class AuthWebController extends Controller
             $this->auditLogger->log(
                 action: AuditLogger::ACTION_LOGOUT,
                 auditable: $user,
-                auditableLabel: $user->name,
+                auditableLabel: is_string($user->name) ? $user->name : null,
                 request: $request,
                 actor: $user,
             );
