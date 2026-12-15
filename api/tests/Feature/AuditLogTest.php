@@ -239,7 +239,8 @@ class AuditLogTest extends TestCase
                 ->where('id', $this->admin->id)
                 ->update(['name' => 'ciphertext-invalido']);
             $this->admin->refresh();
-            $this->assertFalse($this->admin->name);
+            // SafeEncryptedAttribute normaliza false do openssl_decrypt para null.
+            $this->assertNull($this->admin->name);
         });
 
         $this->postJson('/api/v1/web/login', [

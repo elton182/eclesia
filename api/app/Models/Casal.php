@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\AuditsActivity;
-use ESolution\DBEncryption\Traits\EncryptedAttribute;
+use App\Models\Concerns\SafeEncryptedAttribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,8 +15,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Casal extends Model
 {
     use AuditsActivity;
-    use EncryptedAttribute;
     use HasUlids;
+    use SafeEncryptedAttribute;
 
     protected $table = 'casais';
 

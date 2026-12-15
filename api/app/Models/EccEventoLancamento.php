@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use ESolution\DBEncryption\Traits\EncryptedAttribute;
+use App\Models\Concerns\SafeEncryptedAttribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EccEventoLancamento extends Model
 {
-    use EncryptedAttribute;
     use HasUlids;
+    use SafeEncryptedAttribute;
 
     public const TIPO_ENTRADA = 'entrada';
 
